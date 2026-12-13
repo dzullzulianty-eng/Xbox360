@@ -21,6 +21,13 @@ Android camera application with natural, fully offline AI photo enhancement and 
 - AI OFF mode saves the original JPEG without enhancement.
 - If AI inference or face detection fails, the original photo is saved as a fallback.
 
+## Digital camera effects
+- Photo profiles: Natural, Vivid, Portrait, Warm, Cool, and Monochrome.
+- The selected profile is remembered and applied to the saved photo, not only to the live preview.
+- Profiles work with AI ON and AI OFF. AI OFF decodes the original photo at full resolution up to a 24-megapixel memory budget; very large originals are safely sampled down when needed.
+- A mild, thresholded edge-crispness pass avoids sharpening flat areas/noise. Processing uses a few scanlines in place instead of allocating another full-frame bitmap.
+- Portrait is a restrained color/tone profile only: no face smoothing, reshaping, or synthetic facial detail.
+
 ## Natural face protection
 - ML Kit face detection uses the **bundled** dependency `com.google.mlkit:face-detection:16.1.7`.
 - No Google Play Services model download is required at runtime.
