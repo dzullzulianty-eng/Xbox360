@@ -4,12 +4,26 @@ import android.content.Context;
 import android.content.res.AssetFileDescriptor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.BlurMaskFilter;
 import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.Rect;
+import android.graphics.RectF;
 
 import androidx.exifinterface.media.ExifInterface;
+
+import com.google.android.gms.tasks.Tasks;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.face.Face;
+import com.google.mlkit.vision.face.FaceDetection;
+import com.google.mlkit.vision.face.FaceDetector;
+import com.google.mlkit.vision.face.FaceDetectorOptions;
 
 import org.tensorflow.lite.DataType;
 import org.tensorflow.lite.Interpreter;
@@ -23,13 +37,16 @@ import java.nio.FloatBuffer;
 import java.nio.MappedByteBuffer;
 import java.nio.channels.FileChannel;
 import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 /**
- * On-device Real-ESRGAN image enhancement.
+ * Offline image enhancement with face identity protection.
  *
- * The model is fixed at 128x128 RGB input and 512x512 RGB output.
- * Large photos are resized to a bounded working image, divided into
- * overlapping-context tiles, and reconstructed to a 4x output.
+ * Real-ESRGAN reconstructs detail outside detected face regions. Face pixels
+ * are restored from the camera image after AI processing, using only a
+ * high-quality resize and feathered mask. This avoids AI face reshaping,
+ * skin replacement, eye enlargement, or identity reconstruction.
  */
 public final class AiPhotoEnhancer implements AutoCloseable {
 
@@ -41,8 +58,10 @@ public final class AiPhotoEnhancer implements AutoCloseable {
     private static final int CORE = INPUT_SIZE - (CONTEXT * 2);
     private static final int MAX_WORKING_LONG_EDGE = 960;
     private static final int MAX_DECODE_PIXELS = 4_000_000;
+    private static final long FACE_DETECTION_TIMEOUT_SECONDS = 25L;
 
     private final Interpreter interpreter;
+    private final FaceDetector faceDetector;
     private final ByteBuffer inputBuffer;
     private final ByteBuffer outputBuffer;
     private final FloatBuffer inputFloats;
@@ -53,7 +72,6 @@ public final class AiPhotoEnhancer implements AutoCloseable {
 
         Interpreter.Options options = new Interpreter.Options();
         options.setNumThreads(3);
-
         interpreter = new Interpreter(modelBuffer, options);
 
         int[] inputShape = interpreter.getInputTensor(0).shape();
@@ -74,6 +92,15 @@ public final class AiPhotoEnhancer implements AutoCloseable {
             interpreter.close();
             throw new IOException("Model harus memakai tensor FLOAT32.");
         }
+
+        FaceDetectorOptions faceOptions = new FaceDetectorOptions.Builder()
+                .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
+                .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_NONE)
+                .setContourMode(FaceDetectorOptions.CONTOUR_MODE_NONE)
+                .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_NONE)
+                .setMinFaceSize(0.04f)
+                .build();
+        faceDetector = FaceDetection.getClient(faceOptions);
 
         inputBuffer = ByteBuffer.allocateDirect(
                 INPUT_SIZE * INPUT_SIZE * 3 * Float.BYTES
@@ -99,8 +126,8 @@ public final class AiPhotoEnhancer implements AutoCloseable {
     }
 
     /**
-     * Enhances a captured JPEG. The result keeps the source aspect ratio and
-     * has a 4x long-edge output (up to 3840 pixels on the long edge).
+     * Enhances a captured JPEG. The long edge is reconstructed to at most
+     * 3840 pixels. Detected faces are restored from the original camera image.
      */
     public synchronized Bitmap enhance(File jpegFile) throws IOException {
         Bitmap source = decodeOriented(jpegFile);
@@ -121,6 +148,11 @@ public final class AiPhotoEnhancer implements AutoCloseable {
             working = Bitmap.createScaledBitmap(
                     source, workingWidth, workingHeight, true);
 
+            // Face detection is bundled with the APK and runs fully offline.
+            // If detection itself fails, stop AI enhancement so the caller can
+            // safely save the unmodified original instead of risking a face change.
+            List<Face> faces = detectFaces(working);
+
             int outputWidth = workingWidth * SCALE;
             int outputHeight = workingHeight * SCALE;
             result = Bitmap.createBitmap(
@@ -128,6 +160,10 @@ public final class AiPhotoEnhancer implements AutoCloseable {
 
             Canvas canvas = new Canvas(result);
             Paint patchPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+            ColorMatrix colorMatrix = new ColorMatrix();
+            colorMatrix.setSaturation(1.04f);
+            patchPaint.setColorFilter(new ColorMatrixColorFilter(colorMatrix));
+
             int[] sourcePixels = new int[workingWidth * workingHeight];
             working.getPixels(sourcePixels, 0, workingWidth,
                     0, 0, workingWidth, workingHeight);
@@ -151,8 +187,7 @@ public final class AiPhotoEnhancer implements AutoCloseable {
                     interpreter.run(inputBuffer, outputBuffer);
                     outputFloats.position(0);
 
-                    Bitmap patch = createCorePatch(
-                            validCoreWidth, validCoreHeight);
+                    Bitmap patch = createCorePatch(validCoreWidth, validCoreHeight);
                     canvas.drawBitmap(
                             patch,
                             startX * SCALE,
@@ -163,15 +198,21 @@ public final class AiPhotoEnhancer implements AutoCloseable {
                 }
             }
 
-            // Retain some real sensor texture and color to temper generated detail.
-            Paint originalDetailPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
-            originalDetailPaint.setAlpha(72); // 28% original, 72% AI reconstruction.
+            // Blend back real camera pixels to preserve color and composition.
+            patchPaint.setColorFilter(null);
+            patchPaint.setAlpha(72); // 28% camera image, 72% AI reconstruction.
             canvas.drawBitmap(
-                    source,
+                    working,
                     null,
                     new Rect(0, 0, outputWidth, outputHeight),
-                    originalDetailPaint
+                    patchPaint
             );
+
+            // Last operation: restore every detected face from the camera
+            // image. The AI model never supplies pixels inside the protected
+            // face region; only ordinary 4x bitmap resampling is used there.
+            patchPaint.setAlpha(255);
+            restoreDetectedFaces(canvas, working, faces);
 
             Bitmap completed = result;
             result = null;
@@ -189,6 +230,105 @@ public final class AiPhotoEnhancer implements AutoCloseable {
                 result.recycle();
             }
         }
+    }
+
+    private List<Face> detectFaces(Bitmap bitmap) throws IOException {
+        try {
+            InputImage image = InputImage.fromBitmap(bitmap, 0);
+            return Tasks.await(
+                    faceDetector.process(image),
+                    FACE_DETECTION_TIMEOUT_SECONDS,
+                    TimeUnit.SECONDS
+            );
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Deteksi wajah dihentikan.", exception);
+        } catch (Exception exception) {
+            throw new IOException("Deteksi wajah offline gagal; foto asli akan dipertahankan.",
+                    exception);
+        }
+    }
+
+    private void restoreDetectedFaces(Canvas outputCanvas, Bitmap source,
+                                      List<Face> faces) {
+        if (faces == null || faces.isEmpty()) {
+            return;
+        }
+
+        Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+
+        for (Face face : faces) {
+            Rect bounds = face.getBoundingBox();
+            if (bounds == null || bounds.width() < 2 || bounds.height() < 2) {
+                continue;
+            }
+
+            // Protect a little beyond the detector's face box to include
+            // forehead, cheeks, jawline, and the immediate facial boundary.
+            int padX = Math.round(bounds.width() * 0.24f);
+            int padTop = Math.round(bounds.height() * 0.34f);
+            int padBottom = Math.round(bounds.height() * 0.22f);
+
+            int left = clamp(bounds.left - padX, 0, source.getWidth() - 1);
+            int top = clamp(bounds.top - padTop, 0, source.getHeight() - 1);
+            int right = clamp(bounds.right + padX, left + 1, source.getWidth());
+            int bottom = clamp(bounds.bottom + padBottom, top + 1, source.getHeight());
+
+            int cropWidth = right - left;
+            int cropHeight = bottom - top;
+            int patchWidth = cropWidth * SCALE;
+            int patchHeight = cropHeight * SCALE;
+
+            Bitmap faceCrop = Bitmap.createBitmap(source, left, top, cropWidth, cropHeight);
+            Bitmap facePatch = Bitmap.createScaledBitmap(
+                    faceCrop, patchWidth, patchHeight, true);
+            if (facePatch != faceCrop && !faceCrop.isRecycled()) {
+                faceCrop.recycle();
+            }
+
+            Bitmap mask = null;
+            try {
+                mask = createFeatherMask(patchWidth, patchHeight);
+                Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+                maskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+                new Canvas(facePatch).drawBitmap(mask, 0, 0, maskPaint);
+                maskPaint.setXfermode(null);
+
+                outputCanvas.drawBitmap(
+                        facePatch, left * SCALE, top * SCALE, bitmapPaint);
+            } finally {
+                if (mask != null && !mask.isRecycled()) {
+                    mask.recycle();
+                }
+                if (!facePatch.isRecycled()) {
+                    facePatch.recycle();
+                }
+                if (faceCrop != facePatch && !faceCrop.isRecycled()) {
+                    faceCrop.recycle();
+                }
+            }
+        }
+    }
+
+    private Bitmap createFeatherMask(int width, int height) {
+        Bitmap mask = Bitmap.createBitmap(width, height, Bitmap.Config.ALPHA_8);
+        Canvas canvas = new Canvas(mask);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(Color.WHITE);
+
+        float feather = Math.max(5f, Math.min(width, height) * 0.035f);
+        float inset = feather * 1.5f;
+        RectF shape = new RectF(
+                inset,
+                inset,
+                Math.max(inset + 1f, width - inset),
+                Math.max(inset + 1f, height - inset)
+        );
+        float radius = Math.min(width, height) * 0.10f;
+        paint.setMaskFilter(new BlurMaskFilter(feather, BlurMaskFilter.Blur.NORMAL));
+        canvas.drawRoundRect(shape, radius, radius, paint);
+        paint.setMaskFilter(null);
+        return mask;
     }
 
     private void fillInputTile(int[] sourcePixels, int imageWidth, int imageHeight,
@@ -322,6 +462,7 @@ public final class AiPhotoEnhancer implements AutoCloseable {
 
     @Override
     public void close() {
+        faceDetector.close();
         interpreter.close();
     }
 }
