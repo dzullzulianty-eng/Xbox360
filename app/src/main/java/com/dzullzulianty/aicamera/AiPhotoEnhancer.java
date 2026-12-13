@@ -130,20 +130,20 @@ public final class AiPhotoEnhancer implements AutoCloseable {
      * 3840 pixels. Detected faces are restored from the original camera image.
      */
     public synchronized Bitmap enhance(File jpegFile) throws IOException {
-        Bitmap source = decodeOriented(jpegFile);
+        Bitmap source = null;
         Bitmap working = null;
         Bitmap result = null;
 
         try {
+            source = decodeOriented(jpegFile);
             int sourceWidth = source.getWidth();
             int sourceHeight = source.getHeight();
-            float scale = MAX_WORKING_LONG_EDGE
-                    / (float) Math.max(sourceWidth, sourceHeight);
+            // Never enlarge a low-resolution original before enhancement.
+            float scale = Math.min(1.0f, MAX_WORKING_LONG_EDGE
+                    / (float) Math.max(sourceWidth, sourceHeight));
 
-            int workingWidth = Math.max(INPUT_SIZE,
-                    Math.round(sourceWidth * scale));
-            int workingHeight = Math.max(INPUT_SIZE,
-                    Math.round(sourceHeight * scale));
+            int workingWidth = Math.max(1, Math.round(sourceWidth * scale));
+            int workingHeight = Math.max(1, Math.round(sourceHeight * scale));
 
             working = Bitmap.createScaledBitmap(
                     source, workingWidth, workingHeight, true);
@@ -188,13 +188,16 @@ public final class AiPhotoEnhancer implements AutoCloseable {
                     outputFloats.position(0);
 
                     Bitmap patch = createCorePatch(validCoreWidth, validCoreHeight);
-                    canvas.drawBitmap(
-                            patch,
-                            startX * SCALE,
-                            startY * SCALE,
-                            patchPaint
-                    );
-                    patch.recycle();
+                    try {
+                        canvas.drawBitmap(
+                                patch,
+                                startX * SCALE,
+                                startY * SCALE,
+                                patchPaint
+                        );
+                    } finally {
+                        patch.recycle();
+                    }
                 }
             }
 
@@ -217,6 +220,10 @@ public final class AiPhotoEnhancer implements AutoCloseable {
             Bitmap completed = result;
             result = null;
             return completed;
+        } catch (OutOfMemoryError error) {
+            throw new IOException(
+                    "Memori tidak cukup untuk meningkatkan foto; foto asli akan dipertahankan.",
+                    error);
         } catch (RuntimeException exception) {
             throw new IOException("Inferensi AI gagal: " + exception.getMessage(), exception);
         } finally {
@@ -292,19 +299,21 @@ public final class AiPhotoEnhancer implements AutoCloseable {
             int patchWidth = (right - left) * SCALE;
             int patchHeight = (bottom - top) * SCALE;
 
-            Bitmap faceCrop = Bitmap.createBitmap(
-                    originalSource,
-                    sourceLeft,
-                    sourceTop,
-                    sourceRight - sourceLeft,
-                    sourceBottom - sourceTop
-            );
-            Bitmap facePatch = Bitmap.createScaledBitmap(
-                    faceCrop, patchWidth, patchHeight, true);
-
+            Bitmap faceCrop = null;
+            Bitmap facePatch = null;
             Bitmap mask = null;
             try {
+                faceCrop = Bitmap.createBitmap(
+                        originalSource,
+                        sourceLeft,
+                        sourceTop,
+                        sourceRight - sourceLeft,
+                        sourceBottom - sourceTop
+                );
+                facePatch = Bitmap.createScaledBitmap(
+                        faceCrop, patchWidth, patchHeight, true);
                 mask = createFeatherMask(patchWidth, patchHeight);
+
                 Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
                 maskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
                 new Canvas(facePatch).drawBitmap(mask, 0, 0, maskPaint);
@@ -316,10 +325,10 @@ public final class AiPhotoEnhancer implements AutoCloseable {
                 if (mask != null && !mask.isRecycled()) {
                     mask.recycle();
                 }
-                if (facePatch != faceCrop && !facePatch.isRecycled()) {
+                if (facePatch != null && facePatch != faceCrop && !facePatch.isRecycled()) {
                     facePatch.recycle();
                 }
-                if (!faceCrop.isRecycled()) {
+                if (faceCrop != null && !faceCrop.isRecycled()) {
                     faceCrop.recycle();
                 }
             }
@@ -413,11 +422,10 @@ public final class AiPhotoEnhancer implements AutoCloseable {
             throw new IOException("File foto tidak dapat dibaca.");
         }
 
-        int sampleSize = 1;
-        while ((long) (bounds.outWidth / (sampleSize * 2))
-                * (bounds.outHeight / (sampleSize * 2)) > MAX_DECODE_PIXELS) {
-            sampleSize *= 2;
-        }
+        // Evaluate the current sample size. The old calculation checked the
+        // next size but failed to apply it for common 8-12 MP sensor images.
+        int sampleSize = ImageSizing.calculateInSampleSize(
+                bounds.outWidth, bounds.outHeight, MAX_DECODE_PIXELS);
 
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inSampleSize = sampleSize;

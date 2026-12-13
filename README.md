@@ -35,7 +35,8 @@ Android camera application with natural, fully offline AI photo enhancement.
 - Output tensor: `[1, 512, 512, 3]`, float32 RGB normalized to 0..1.
 - Large camera photos are processed in overlapping-context tiles.
 - The AI image receives a subtle 4% saturation adjustment and is blended with 28% of the reduced original image for more natural color.
-- The reconstructed output has up to 3840 pixels on its long edge. It is AI-upscaled output, not native sensor 4K detail.
+- The reconstructed output has up to 3840 pixels on its long edge. Low-resolution source photos are not enlarged before inference. It is AI-upscaled output, not native sensor 4K detail.
+- JPEG decoding is bounded to approximately 4 megapixels to reduce peak memory usage on mid-range phones.
 - CPU execution uses three LiteRT threads. GPU acceleration is not enabled until it is tested on the Mali GPU.
 
 ### Model packaging

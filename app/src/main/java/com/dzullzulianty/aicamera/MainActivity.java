@@ -274,13 +274,30 @@ public class MainActivity extends ComponentActivity {
 
             imageCapture = new ImageCapture.Builder()
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
-                    .setFlashMode(flashMode)
+                    .setFlashMode(ImageCapture.FLASH_MODE_OFF)
                     .setJpegQuality(95)
                     .build();
 
             cameraProvider.unbindAll();
             camera = cameraProvider.bindToLifecycle(
                     this, cameraSelector, preview, imageCapture);
+
+            // Check flash support on the camera that has actually been bound.
+            boolean hasFlash = camera.getCameraInfo().hasFlashUnit();
+            flashButton.setEnabled(hasFlash);
+            if (hasFlash) {
+                imageCapture.setFlashMode(flashMode);
+                if (flashMode == ImageCapture.FLASH_MODE_AUTO) {
+                    flashButton.setText("FLASH AUTO");
+                } else if (flashMode == ImageCapture.FLASH_MODE_ON) {
+                    flashButton.setText("FLASH ON");
+                } else {
+                    flashButton.setText("FLASH OFF");
+                }
+            } else {
+                imageCapture.setFlashMode(ImageCapture.FLASH_MODE_OFF);
+                flashButton.setText("FLASH N/A");
+            }
 
             showStatus(aiEnabled ? "AI 4X ON  ·  WAJAH DIJAGA" : "AI DETAIL OFF  ·  CAMERA AUTO");
         } catch (Exception exception) {
@@ -304,6 +321,15 @@ public class MainActivity extends ComponentActivity {
     }
 
     private void cycleFlashMode() {
+        if (isCapturing) {
+            Toast.makeText(this, "Tunggu proses foto selesai", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (camera == null || !camera.getCameraInfo().hasFlashUnit()) {
+            Toast.makeText(this, "Flash tidak tersedia pada kamera ini",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
         if (flashMode == ImageCapture.FLASH_MODE_AUTO) {
             flashMode = ImageCapture.FLASH_MODE_ON;
             flashButton.setText("FLASH ON");
@@ -321,6 +347,11 @@ public class MainActivity extends ComponentActivity {
     }
 
     private void toggleCamera() {
+        if (isCapturing) {
+            Toast.makeText(this, "Tunggu proses foto selesai sebelum mengganti kamera",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
         if (cameraProvider == null) {
             return;
         }
@@ -475,6 +506,7 @@ public class MainActivity extends ComponentActivity {
         values.put(MediaStore.MediaColumns.DISPLAY_NAME, displayName);
         values.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
         values.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/AI Camera");
+        values.put(MediaStore.MediaColumns.IS_PENDING, 1);
 
         Uri uri = getContentResolver().insert(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
@@ -487,6 +519,7 @@ public class MainActivity extends ComponentActivity {
                 throw new IOException("Gagal menulis foto hasil AI.");
             }
             stream.flush();
+            publishPendingMediaStoreItem(uri);
             return uri;
         } catch (Exception exception) {
             getContentResolver().delete(uri, null, null);
@@ -502,6 +535,7 @@ public class MainActivity extends ComponentActivity {
         values.put(MediaStore.MediaColumns.DISPLAY_NAME, displayName);
         values.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
         values.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/AI Camera");
+        values.put(MediaStore.MediaColumns.IS_PENDING, 1);
 
         Uri uri = getContentResolver().insert(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
@@ -520,6 +554,7 @@ public class MainActivity extends ComponentActivity {
                 output.write(buffer, 0, count);
             }
             output.flush();
+            publishPendingMediaStoreItem(uri);
             return uri;
         } catch (Exception exception) {
             getContentResolver().delete(uri, null, null);
@@ -527,6 +562,15 @@ public class MainActivity extends ComponentActivity {
                 throw (IOException) exception;
             }
             throw new IOException("Gagal menyalin foto ke galeri.", exception);
+        }
+    }
+
+    private void publishPendingMediaStoreItem(Uri uri) throws IOException {
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.MediaColumns.IS_PENDING, 0);
+        int updated = getContentResolver().update(uri, values, null, null);
+        if (updated <= 0) {
+            throw new IOException("Foto tidak dapat dipublikasikan ke galeri.");
         }
     }
 

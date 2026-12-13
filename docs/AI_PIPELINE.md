@@ -3,8 +3,8 @@
 ## Capture path
 
 1. CameraX captures a high-quality JPEG to app cache.
-2. When AI is enabled, the image is decoded with a bounded pixel budget and EXIF orientation is applied.
-3. The source is resized to a working long edge of at most 960 pixels.
+2. When AI is enabled, the image is decoded with a tested power-of-two sample size to keep the bitmap at or below approximately 4 megapixels; EXIF orientation is then applied.
+3. The source is reduced only when its long edge exceeds 960 pixels. Smaller images are not pre-upscaled; the working long edge is therefore at most 960 pixels.
 4. Bundled ML Kit face detection runs locally on this working bitmap using accurate face-box mode.
 5. A 128x128 RGB tile is sent to Real-ESRGAN. A 16-pixel border provides context; the central 96x96 area is copied to the output.
 6. Each tile produces 512x512 RGB output. The result has 4x working dimensions and a long edge of up to 3840 pixels.
