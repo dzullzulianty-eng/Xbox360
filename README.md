@@ -3,7 +3,7 @@
 Android camera application with natural, fully offline AI photo enhancement.
 
 ## Target device
-- First validation target: Xiaomi Redmi 10 (21121119SG), Android 13, Helio G88.
+- First validation target: Xiaomi Redmi 10 (21121119SG), Android 13, Helio G88 (ARM64-only APK).
 - Source language: Java.
 - Camera framework: CameraX.
 - On-device image model: LiteRT CPU runtime.
