@@ -17,7 +17,7 @@ import java.io.IOException;
  */
 public final class PhotoEffects {
 
-    private static final long MAX_ORIGINAL_EFFECT_PIXELS = 24_000_000L;
+    private static final long MAX_ORIGINAL_EFFECT_PIXELS = 16_000_000L;
     private static final int EDGE_THRESHOLD = 4;
 
     public enum Profile {
