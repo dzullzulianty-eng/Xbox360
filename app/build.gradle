@@ -4,6 +4,19 @@ plugins {
 
 def aiModelFile = file("src/main/assets/real_esrgan_x4v3.tflite")
 def aiModelUrl = "https://github.com/john-rocky/LiteRT-Models/releases/download/v1/real_esrgan_x4v3.tflite"
+def expectedModelSha256 = "8a284b295049651c67ffdf35d4f365c1d702c13286836de2a33de76d5324146d"
+
+def sha256Of = { File target ->
+    def digest = java.security.MessageDigest.getInstance("SHA-256")
+    target.withInputStream { stream ->
+        byte[] buffer = new byte[8192]
+        int count
+        while ((count = stream.read(buffer)) != -1) {
+            digest.update(buffer, 0, count)
+        }
+    }
+    digest.digest().collect { String.format("%02x", it & 0xff) }.join()
+}
 
 tasks.register("downloadAiModel") {
     outputs.file(aiModelFile)
@@ -11,11 +24,13 @@ tasks.register("downloadAiModel") {
     doLast {
         if (aiModelFile.exists()
                 && aiModelFile.length() >= 4_000_000
-                && aiModelFile.length() <= 8_000_000) {
-            logger.lifecycle("AI model already present: ${aiModelFile.length()} bytes")
+                && aiModelFile.length() <= 8_000_000
+                && sha256Of(aiModelFile) == expectedModelSha256) {
+            logger.lifecycle("Pinned AI model already present: ${aiModelFile.length()} bytes")
             return
         }
 
+        aiModelFile.delete()
         aiModelFile.parentFile.mkdirs()
         File temporaryModel = new File(aiModelFile.parentFile,
                 aiModelFile.name + ".download")
@@ -45,6 +60,13 @@ tasks.register("downloadAiModel") {
             temporaryModel.delete()
             throw new GradleException(
                     "Downloaded AI model has an unexpected size. Expected 4-8 MB.")
+        }
+
+        def downloadedSha256 = sha256Of(temporaryModel)
+        if (downloadedSha256 != expectedModelSha256) {
+            temporaryModel.delete()
+            throw new GradleException(
+                    "AI model SHA-256 mismatch: " + downloadedSha256)
         }
 
         if (aiModelFile.exists()) {
