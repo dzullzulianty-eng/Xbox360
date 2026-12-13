@@ -187,7 +187,7 @@ public class MainActivity extends ComponentActivity {
         overlay.addView(controls);
 
         TextView privacyHint = new TextView(this);
-        privacyHint.setText("REAL-ESRGAN 4X  ·  AI OFFLINE");
+        privacyHint.setText("AI 4X  ·  WAJAH ASLI DIJAGA  ·  WARNA NATURAL");
         privacyHint.setTextColor(0xFFE0E0E0);
         privacyHint.setTextSize(9);
         privacyHint.setGravity(Gravity.CENTER);
@@ -282,7 +282,7 @@ public class MainActivity extends ComponentActivity {
             camera = cameraProvider.bindToLifecycle(
                     this, cameraSelector, preview, imageCapture);
 
-            showStatus(aiEnabled ? "AI DETAIL ON  ·  OFFLINE" : "AI DETAIL OFF  ·  CAMERA AUTO");
+            showStatus(aiEnabled ? "AI 4X ON  ·  WAJAH DIJAGA" : "AI DETAIL OFF  ·  CAMERA AUTO");
         } catch (Exception exception) {
             showStatus("KONFIGURASI KAMERA GAGAL");
             Toast.makeText(this, exception.getMessage(), Toast.LENGTH_LONG).show();
@@ -351,7 +351,7 @@ public class MainActivity extends ComponentActivity {
         }
         aiEnabled = !aiEnabled;
         aiButton.setText(aiEnabled ? "AI ON" : "AI OFF");
-        showStatus(aiEnabled ? "AI DETAIL ON  ·  OFFLINE" : "AI DETAIL OFF  ·  CAMERA AUTO");
+        showStatus(aiEnabled ? "AI 4X ON  ·  WAJAH DIJAGA" : "AI DETAIL OFF  ·  CAMERA AUTO");
     }
 
     private void capturePhoto() {
@@ -405,7 +405,7 @@ public class MainActivity extends ComponentActivity {
                     aiEnhancer = new AiPhotoEnhancer(getApplicationContext());
                 }
 
-                postStatus("AI SEDANG MEMBUAT DETAIL 4X...");
+                postStatus("AI MEMPERTAJAM DETAIL & WARNA 4X...");
                 enhancedBitmap = aiEnhancer.enhance(captureFile);
 
                 postStatus("MENYIMPAN FOTO HASIL AI...");
@@ -428,9 +428,9 @@ public class MainActivity extends ComponentActivity {
                 lastSavedUri = completedUri;
                 isCapturing = false;
                 captureButton.setEnabled(true);
-                showStatus(useAi ? "AI DETAIL SELESAI  ·  4X" : "FOTO ASLI TERSIMPAN");
+                showStatus(useAi ? "AI 4X SELESAI  ·  WAJAH DIJAGA" : "FOTO ASLI TERSIMPAN");
                 Toast.makeText(MainActivity.this,
-                        useAi ? "Foto AI 4X tersimpan di galeri"
+                        useAi ? "Foto AI 4X tersimpan · wajah asli dijaga"
                                 : "Foto tersimpan di galeri",
                         Toast.LENGTH_SHORT).show();
             });
