@@ -535,25 +535,34 @@ public class MainActivity extends ComponentActivity {
                                        PhotoEffects.Profile effect) {
         Bitmap processedBitmap = null;
         try {
-            if (useAi) {
-                postStatus("MEMUAT MODEL AI OFFLINE...");
-                if (aiEnhancer == null) {
-                    aiEnhancer = new AiPhotoEnhancer(getApplicationContext());
-                }
-                postStatus("AI MEMPERTAJAM DETAIL & WARNA 4X...");
-                processedBitmap = aiEnhancer.enhance(captureFile);
+            Uri savedUri;
+            if (!useAi && effect == PhotoEffects.Profile.NATURAL) {
+                // Natural + AI OFF means preserve the original JPEG byte-for-byte.
+                // This avoids decoding/re-encoding a high-resolution photo unnecessarily.
+                postStatus("MENYIMPAN FOTO ASLI...");
+                savedUri = copyCaptureToGallery(
+                        captureFile, "CameraAI02_NATURAL_" + time + ".jpg");
             } else {
-                postStatus("MENYIAPKAN FOTO ASLI...");
-                processedBitmap = PhotoEffects.decodeOriginal(captureFile);
+                if (useAi) {
+                    postStatus("MEMUAT MODEL AI OFFLINE...");
+                    if (aiEnhancer == null) {
+                        aiEnhancer = new AiPhotoEnhancer(getApplicationContext());
+                    }
+                    postStatus("AI MEMPERTAJAM DETAIL & WARNA 4X...");
+                    processedBitmap = aiEnhancer.enhance(captureFile);
+                } else {
+                    postStatus("MENYIAPKAN FOTO ASLI...");
+                    processedBitmap = PhotoEffects.decodeOriginal(captureFile);
+                }
+
+                postStatus("MENERAPKAN EFEK " + effect.label + "...");
+                PhotoEffects.apply(processedBitmap, effect);
+
+                postStatus("MENYIMPAN FOTO KE GALERI...");
+                savedUri = saveBitmapToGallery(
+                        processedBitmap,
+                        "CameraAI02_" + effect.name() + "_" + time + ".jpg");
             }
-
-            postStatus("MENERAPKAN EFEK " + effect.label + "...");
-            PhotoEffects.apply(processedBitmap, effect);
-
-            postStatus("MENYIMPAN FOTO KE GALERI...");
-            Uri savedUri = saveBitmapToGallery(
-                    processedBitmap,
-                    "CameraAI02_" + effect.name() + "_" + time + ".jpg");
             if (savedUri == null) {
                 throw new IOException("Penyimpanan foto tidak menghasilkan alamat file.");
             }
