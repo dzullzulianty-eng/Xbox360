@@ -14,6 +14,18 @@
 
 When AI is disabled, the captured JPEG is copied directly to the same MediaStore album using the same close-then-publish sequence.\n\nThe in-app gallery queries only this app-owned album and loads bounded thumbnails/previews on worker threads; it does not launch an external gallery activity. If both AI processing and the first save attempt fail, the original capture remains in private recovery storage and is retried on the next app launch.
 
+## Digital camera finishing profiles
+
+After AI reconstruction (or after bounded full-resolution JPEG decode when AI is OFF), Camera AI02 applies the selected photo profile before saving:
+
+- **Natural**: restrained contrast, color balance, and edge crispness for everyday photos.
+- **Vivid**: stronger but bounded color separation and contrast.
+- **Portrait**: softer contrast, slightly warmer exposure, and reduced sharpening; it does not smooth or reshape faces.
+- **Warm / Cool**: subtle white-balance-style color shifts.
+- **B&W**: monochrome conversion with a modest contrast lift.
+
+The currently selected profile is persisted locally and captured with the shutter action. Processing walks the bitmap a row at a time using four scanlines, so it does not allocate a full-size secondary pixel buffer. AI-OFF decoding keeps ordinary 12 MP photos at source resolution and bounds unusually large inputs to about 16 MP to protect memory. If filtered decoding fails, the original JPEG remains available for a raw gallery fallback.
+
 ## Face identity protection
 
 - Uses the bundled `com.google.mlkit:face-detection:16.1.7` dependency.

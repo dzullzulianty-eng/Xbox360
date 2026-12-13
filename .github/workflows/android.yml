@@ -39,6 +39,10 @@ jobs:
           test -s app/src/main/assets/real_esrgan_x4v3.tflite
           test -s app/build/outputs/apk/debug/app-debug.apk
           test -s app/src/main/java/com/dzullzulianty/aicamera/GalleryActivity.java
+          test -s app/src/main/java/com/dzullzulianty/aicamera/PhotoEffects.java
+          test -s app/src/test/java/com/dzullzulianty/aicamera/PhotoEffectsTest.java
+          grep -q 'VIVID' app/src/main/java/com/dzullzulianty/aicamera/PhotoEffects.java
+          grep -q 'PORTRAIT' app/src/main/java/com/dzullzulianty/aicamera/PhotoEffects.java
           grep -q 'android:name=".GalleryActivity"' app/src/main/AndroidManifest.xml
           grep -q 'Camera AI02' app/src/main/res/values/strings.xml
           echo "AI model SHA-256:"
