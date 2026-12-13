@@ -38,6 +38,21 @@ jobs:
           test -s app/build/outputs/apk/debug/app-debug.apk
           echo "AI model SHA-256:"
           echo "8a284b295049651c67ffdf35d4f365c1d702c13286836de2a33de76d5324146d  app/src/main/assets/real_esrgan_x4v3.tflite" | sha256sum --check
+          echo "Verify target ARM64 native runtime:"
+          unzip -Z1 app/build/outputs/apk/debug/app-debug.apk | grep -q '^lib/arm64-v8a/libLiteRt.so
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-Camera-Debug-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+          if unzip -Z1 app/build/outputs/apk/debug/app-debug.apk | grep -Eq '^lib/(armeabi-v7a|x86|x86_64)/'; then
+            echo "Unexpected non-ARM64 native library found"
+            exit 1
+          fi
           echo "APK size:"
           du -h app/build/outputs/apk/debug/app-debug.apk
 
