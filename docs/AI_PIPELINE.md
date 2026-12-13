@@ -24,7 +24,7 @@ After AI reconstruction (or after bounded full-resolution JPEG decode when AI is
 - **Warm / Cool**: subtle white-balance-style color shifts.
 - **B&W**: monochrome conversion with a modest contrast lift.
 
-The currently selected profile is persisted locally and captured with the shutter action. Processing walks the bitmap a row at a time using four scanlines, so it does not allocate a full-size secondary pixel buffer. AI-OFF decoding keeps ordinary 12 MP photos at source resolution and bounds unusually large inputs to about 24 MP to protect memory. If filtered decoding fails, the original JPEG remains available for a raw gallery fallback.
+The currently selected profile is persisted locally and captured with the shutter action. Processing walks the bitmap a row at a time using four scanlines, so it does not allocate a full-size secondary pixel buffer. AI-OFF decoding keeps ordinary 12 MP photos at source resolution and bounds unusually large inputs to about 16 MP to protect memory. If filtered decoding fails, the original JPEG remains available for a raw gallery fallback.
 
 ## Face identity protection
 
