@@ -24,7 +24,7 @@ Android camera application with natural, fully offline AI photo enhancement and 
 ## Digital camera effects
 - Photo profiles: Natural, Vivid, Portrait, Warm, Cool, and Monochrome.
 - The selected profile is remembered and applied to the saved photo, not only to the live preview.
-- Profiles work with AI ON and AI OFF. AI OFF decodes the original photo at full resolution up to a 24-megapixel memory budget; very large originals are safely sampled down when needed.
+- Profiles work with AI ON and AI OFF. AI OFF decodes the original photo at full resolution up to a 16-megapixel memory budget; very large originals are safely sampled down when needed.
 - A mild, thresholded edge-crispness pass avoids sharpening flat areas/noise. Processing uses a few scanlines in place instead of allocating another full-frame bitmap.
 - Portrait is a restrained color/tone profile only: no face smoothing, reshaping, or synthetic facial detail.
 
