@@ -32,6 +32,15 @@ jobs:
       - name: Build Android app
         run: gradle --no-daemon --stacktrace :app:assembleDebug
 
+      - name: Verify bundled offline AI model
+        run: |
+          test -s app/src/main/assets/real_esrgan_x4v3.tflite
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          echo "AI model SHA-256:"
+          sha256sum app/src/main/assets/real_esrgan_x4v3.tflite
+          echo "APK size:"
+          du -h app/build/outputs/apk/debug/app-debug.apk
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
