@@ -1,6 +1,6 @@
 # Third-party notices
 
-## Real-ESRGAN General x4v3 model
+## Google ML Kit face detection\n\nThe app includes the bundled Android dependency `com.google.mlkit:face-detection:16.1.7` for on-device face bounding-box detection. The bundled installation path includes the face detector model in the app package so face protection does not depend on a runtime model download.\n\n## Real-ESRGAN General x4v3 model
 
 The application build downloads `real_esrgan_x4v3.tflite` from the release assets of
 [john-rocky/LiteRT-Models](https://github.com/john-rocky/LiteRT-Models/releases/tag/v1).
