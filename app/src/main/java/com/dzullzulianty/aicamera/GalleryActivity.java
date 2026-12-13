@@ -229,7 +229,7 @@ public final class GalleryActivity extends ComponentActivity {
                             ? "BELUM ADA FOTO\n\nAmbil foto dari kamera untuk mengisinya."
                             : "TIDAK ADA FOTO");
                 });
-            } catch (SecurityException | IllegalArgumentException exception) {
+            } catch (Exception exception) {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) {
                         return;
@@ -300,7 +300,7 @@ public final class GalleryActivity extends ComponentActivity {
                         getResources().getDisplayMetrics().heightPixels, 1800));
                 bitmap = getContentResolver().loadThumbnail(
                         uri, new Size(width, height), null);
-            } catch (IOException | SecurityException exception) {
+            } catch (Exception exception) {
                 android.util.Log.e("CameraAI02Gallery",
                         "Could not decode photo preview: " + uri, exception);
             }
