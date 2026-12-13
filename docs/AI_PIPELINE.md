@@ -2,7 +2,7 @@
 
 ## Capture path
 
-1. CameraX captures a high-quality JPEG to app cache.
+1. CameraX captures a high-quality JPEG into the app-private `files/pending_photos` recovery directory.
 2. When AI is enabled, the image is decoded with a tested power-of-two sample size to keep the bitmap at or below approximately 4 megapixels; EXIF orientation is then applied.
 3. The source is reduced only when its long edge exceeds 960 pixels. Smaller images are not pre-upscaled; the working long edge is therefore at most 960 pixels.
 4. Bundled ML Kit face detection runs locally on this working bitmap using accurate face-box mode.
@@ -10,9 +10,9 @@
 6. Each tile produces 512x512 RGB output. The result has 4x working dimensions and a long edge of up to 3840 pixels.
 7. The AI output receives a subtle 4% saturation adjustment and 28% of the working camera image is blended back for natural color and composition.
 8. Each detected face box is expanded to include surrounding head/cheek area, mapped back into the full decoded camera source, and upscaled from those original pixels. A feathered mask composites this region into the final image **after** AI reconstruction.
-9. The AI image is saved to Pictures/AI Camera. The temporary capture file is deleted.
+9. The AI image is written to a pending MediaStore item in `Pictures/AI Camera`. The output stream is closed first, then `IS_PENDING` is cleared and the row is queried to verify publication. Only after a successful save is the private capture file deleted.
 
-When AI is disabled, the captured JPEG is copied directly to the gallery.
+When AI is disabled, the captured JPEG is copied directly to the same MediaStore album using the same close-then-publish sequence.\n\nThe in-app gallery queries only this app-owned album and loads bounded thumbnails/previews on worker threads; it does not launch an external gallery activity. If both AI processing and the first save attempt fail, the original capture remains in private recovery storage and is retried on the next app launch.
 
 ## Face identity protection
 
@@ -29,7 +29,7 @@ When AI is disabled, the captured JPEG is copied directly to the gallery.
 - The installed app does not declare Internet permission.
 - Real-ESRGAN inference uses LiteRT CPU with three threads; no GPU delegate is assumed.
 - Model tensor shapes and data types are checked before inference.
-- Model-load, face-detection, or inference failures preserve the original JPEG when possible.
+- Model-load, face-detection, or inference failures preserve the original JPEG when possible.\n- Capture files are deleted only after a successfully published MediaStore item; failed saves keep the only source copy for next-launch recovery.
 - The interpreter and face detector are loaded lazily on the first AI capture and reused.
 - Both on-device processors are closed with the camera worker.
 
