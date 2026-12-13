@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "AI Camera"
+rootProject.name = "Camera AI02"
 include(":app")
