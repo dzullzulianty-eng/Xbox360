@@ -2,6 +2,7 @@ package com.dzullzulianty.aicamera;
 
 import android.Manifest;
 import android.content.ContentValues;
+import android.database.Cursor;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
@@ -62,7 +63,6 @@ public class MainActivity extends ComponentActivity {
     private final ExecutorService cameraExecutor = Executors.newSingleThreadExecutor();
 
     private int flashMode = ImageCapture.FLASH_MODE_AUTO;
-    private Uri lastSavedUri;
     private boolean isCapturing = false;
     private boolean usingFrontCamera = false;
     private boolean aiEnabled = true;
@@ -72,6 +72,7 @@ public class MainActivity extends ComponentActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         buildCameraUi();
+        cameraExecutor.execute(this::recoverPendingCaptures);
 
         if (hasCameraPermission()) {
             startCameraProvider();
@@ -94,34 +95,44 @@ public class MainActivity extends ComponentActivity {
 
         LinearLayout overlay = new LinearLayout(this);
         overlay.setOrientation(LinearLayout.VERTICAL);
-        overlay.setPadding(dp(18), dp(34), dp(18), dp(30));
-        FrameLayout.LayoutParams overlayParams = new FrameLayout.LayoutParams(
+        overlay.setPadding(dp(16), dp(30), dp(16), dp(22));
+        root.addView(overlay, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
-        );
-        root.addView(overlay, overlayParams);
+        ));
 
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = new TextView(this);
-        title.setText("AI CAMERA");
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(17);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        topBar.addView(title, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView mode = makePill("PHOTO  ·  AUTO");
-        topBar.addView(mode);
+        LinearLayout brandGroup = new LinearLayout(this);
+        brandGroup.setOrientation(LinearLayout.VERTICAL);
+        TextView title = new TextView(this);
+        title.setText("CAMERA AI02");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(18);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        title.setLetterSpacing(0.08f);
+        brandGroup.addView(title);
+
+        TextView subtitle = new TextView(this);
+        subtitle.setText("DIGITAL PHOTO  ·  OFFLINE AI");
+        subtitle.setTextColor(0xFFD0D0D0);
+        subtitle.setTextSize(9);
+        subtitle.setLetterSpacing(0.10f);
+        brandGroup.addView(subtitle);
+
+        topBar.addView(brandGroup, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        topBar.addView(makePill("PHOTO  ·  AUTO"));
         overlay.addView(topBar);
 
         statusText = new TextView(this);
-        statusText.setText("AUTO FOCUS  ·  READY");
+        statusText.setText("AUTO FOCUS  ·  SIAP MEMOTRET");
         statusText.setTextColor(Color.WHITE);
-        statusText.setTextSize(11);
+        statusText.setTextSize(10);
         statusText.setLetterSpacing(0.08f);
-        statusText.setShadowLayer(5f, 0f, 1f, Color.BLACK);
+        statusText.setShadowLayer(6f, 0f, 1f, Color.BLACK);
         LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -134,77 +145,82 @@ public class MainActivity extends ComponentActivity {
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
         TextView tapHint = new TextView(this);
-        tapHint.setText("Ketuk objek untuk mengatur fokus");
+        tapHint.setText("KETUK LAYAR UNTUK FOKUS  ·  AUTO EXPOSURE");
         tapHint.setTextColor(Color.WHITE);
-        tapHint.setTextSize(12);
+        tapHint.setTextSize(10);
         tapHint.setGravity(Gravity.CENTER);
-        tapHint.setShadowLayer(5f, 0f, 1f, Color.BLACK);
+        tapHint.setLetterSpacing(0.04f);
+        tapHint.setShadowLayer(6f, 0f, 1f, Color.BLACK);
         LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
         );
-        hintParams.bottomMargin = dp(18);
+        hintParams.bottomMargin = dp(14);
         overlay.addView(tapHint, hintParams);
 
-        LinearLayout controls = new LinearLayout(this);
-        controls.setOrientation(LinearLayout.HORIZONTAL);
-        controls.setGravity(Gravity.CENTER);
-        controls.setPadding(0, dp(8), 0, dp(8));
+        LinearLayout settingsRow = new LinearLayout(this);
+        settingsRow.setOrientation(LinearLayout.HORIZONTAL);
+        settingsRow.setGravity(Gravity.CENTER);
+        settingsRow.setPadding(0, dp(4), 0, dp(8));
 
         flashButton = makePill("FLASH AUTO");
-        controls.addView(flashButton, controlWeight());
+        settingsRow.addView(flashButton, controlWeight());
         flashButton.setOnClickListener(v -> cycleFlashMode());
 
-        aiButton = makePill("AI ON");
-        controls.addView(aiButton, controlWeight());
+        aiButton = makePill("AI DETAIL ON");
+        settingsRow.addView(aiButton, controlWeight());
         aiButton.setOnClickListener(v -> toggleAiEnhancement());
+        overlay.addView(settingsRow);
+
+        LinearLayout shutterRow = new LinearLayout(this);
+        shutterRow.setOrientation(LinearLayout.HORIZONTAL);
+        shutterRow.setGravity(Gravity.CENTER);
+        shutterRow.setPadding(0, dp(4), 0, dp(4));
+
+        TextView galleryButton = makePill("GALERI");
+        shutterRow.addView(galleryButton, controlWeight());
+        galleryButton.setOnClickListener(v -> openGallery());
 
         captureButton = new TextView(this);
         captureButton.setText("●");
         captureButton.setTextColor(Color.WHITE);
-        captureButton.setTextSize(28);
+        captureButton.setTextSize(34);
         captureButton.setGravity(Gravity.CENTER);
         GradientDrawable shutter = new GradientDrawable();
         shutter.setShape(GradientDrawable.OVAL);
         shutter.setColor(0x33000000);
         shutter.setStroke(dp(4), Color.WHITE);
         captureButton.setBackground(shutter);
-        captureButton.setElevation(dp(4));
-        LinearLayout.LayoutParams shutterParams = new LinearLayout.LayoutParams(dp(76), dp(76));
-        shutterParams.leftMargin = dp(22);
-        shutterParams.rightMargin = dp(22);
-        controls.addView(captureButton, shutterParams);
+        captureButton.setElevation(dp(5));
+        LinearLayout.LayoutParams shutterParams = new LinearLayout.LayoutParams(dp(82), dp(82));
+        shutterParams.leftMargin = dp(18);
+        shutterParams.rightMargin = dp(18);
+        shutterRow.addView(captureButton, shutterParams);
         captureButton.setOnClickListener(v -> capturePhoto());
 
         TextView switchButton = makePill("FLIP");
-        controls.addView(switchButton, controlWeight());
+        shutterRow.addView(switchButton, controlWeight());
         switchButton.setOnClickListener(v -> toggleCamera());
+        overlay.addView(shutterRow);
 
-        TextView galleryButton = makePill("GALERI");
-        controls.addView(galleryButton, controlWeight());
-        galleryButton.setOnClickListener(v -> openLastPhoto());
-
-        overlay.addView(controls);
-
-        TextView privacyHint = new TextView(this);
-        privacyHint.setText("AI 4X  ·  WAJAH ASLI DIJAGA  ·  WARNA NATURAL");
-        privacyHint.setTextColor(0xFFE0E0E0);
-        privacyHint.setTextSize(9);
-        privacyHint.setGravity(Gravity.CENTER);
-        privacyHint.setLetterSpacing(0.07f);
-        LinearLayout.LayoutParams privacyParams = new LinearLayout.LayoutParams(
+        TextView footer = new TextView(this);
+        footer.setText("4X DETAIL  ·  WAJAH ASLI DIJAGA  ·  WARNA NATURAL");
+        footer.setTextColor(0xFFE0E0E0);
+        footer.setTextSize(9);
+        footer.setGravity(Gravity.CENTER);
+        footer.setLetterSpacing(0.06f);
+        LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
         );
-        privacyParams.topMargin = dp(8);
-        overlay.addView(privacyHint, privacyParams);
+        footerParams.topMargin = dp(8);
+        overlay.addView(footer, footerParams);
 
         setContentView(root);
 
         previewView.setOnTouchListener((view, event) -> {
             if (event.getAction() == MotionEvent.ACTION_UP) {
                 focusAt(event.getX(), event.getY());
-                return true;
             }
             return true;
         });
@@ -381,7 +397,7 @@ public class MainActivity extends ComponentActivity {
             return;
         }
         aiEnabled = !aiEnabled;
-        aiButton.setText(aiEnabled ? "AI ON" : "AI OFF");
+        aiButton.setText(aiEnabled ? "AI DETAIL ON" : "AI DETAIL OFF");
         showStatus(aiEnabled ? "AI 4X ON  ·  WAJAH DIJAGA" : "AI DETAIL OFF  ·  CAMERA AUTO");
     }
 
@@ -394,9 +410,17 @@ public class MainActivity extends ComponentActivity {
         captureButton.setEnabled(false);
         final boolean useAiForThisPhoto = aiEnabled;
 
-        String time = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
+        String time = new SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US)
                 .format(new Date());
-        File captureFile = new File(getCacheDir(), "capture_" + time + ".jpg");
+        File pendingDirectory = new File(getFilesDir(), "pending_photos");
+        if (!pendingDirectory.exists() && !pendingDirectory.mkdirs()) {
+            isCapturing = false;
+            captureButton.setEnabled(true);
+            Toast.makeText(this, "Penyimpanan sementara tidak dapat dibuat.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        File captureFile = new File(pendingDirectory, "capture_" + time + ".jpg");
         ImageCapture.OutputFileOptions outputOptions =
                 new ImageCapture.OutputFileOptions.Builder(captureFile).build();
 
@@ -453,10 +477,8 @@ public class MainActivity extends ComponentActivity {
                 throw new IOException("Penyimpanan foto tidak menghasilkan alamat file.");
             }
 
-            Uri completedUri = savedUri;
             captureFile.delete();
             runOnUiThread(() -> {
-                lastSavedUri = completedUri;
                 isCapturing = false;
                 captureButton.setEnabled(true);
                 showStatus(useAi ? "AI 4X SELESAI  ·  WAJAH DIJAGA" : "FOTO ASLI TERSIMPAN");
@@ -481,12 +503,11 @@ public class MainActivity extends ComponentActivity {
                 Log.e("AICamera", "Could not save original fallback", fallbackException);
             }
 
-            captureFile.delete();
+            if (fallbackUri != null) {
+                captureFile.delete();
+            }
             Uri finalFallbackUri = fallbackUri;
             runOnUiThread(() -> {
-                if (finalFallbackUri != null) {
-                    lastSavedUri = finalFallbackUri;
-                }
                 isCapturing = false;
                 captureButton.setEnabled(true);
                 showStatus(finalFallbackUri != null
@@ -502,23 +523,16 @@ public class MainActivity extends ComponentActivity {
     }
 
     private Uri saveBitmapToGallery(Bitmap bitmap, String displayName) throws IOException {
-        ContentValues values = new ContentValues();
-        values.put(MediaStore.MediaColumns.DISPLAY_NAME, displayName);
-        values.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
-        values.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/AI Camera");
-        values.put(MediaStore.MediaColumns.IS_PENDING, 1);
-
-        Uri uri = getContentResolver().insert(
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
-        if (uri == null) {
-            throw new IOException("Galeri menolak membuat file foto.");
-        }
-
-        try (OutputStream stream = getContentResolver().openOutputStream(uri, "w")) {
-            if (stream == null || !bitmap.compress(Bitmap.CompressFormat.JPEG, 96, stream)) {
-                throw new IOException("Gagal menulis foto hasil AI.");
+        Uri uri = createPendingGalleryItem(displayName);
+        try {
+            // Close the output stream before clearing IS_PENDING. Some MediaStore
+            // providers do not publish a file while its write stream is still open.
+            try (OutputStream stream = getContentResolver().openOutputStream(uri, "w")) {
+                if (stream == null || !bitmap.compress(Bitmap.CompressFormat.JPEG, 96, stream)) {
+                    throw new IOException("Gagal menulis foto hasil AI.");
+                }
+                stream.flush();
             }
-            stream.flush();
             publishPendingMediaStoreItem(uri);
             return uri;
         } catch (Exception exception) {
@@ -531,29 +545,21 @@ public class MainActivity extends ComponentActivity {
     }
 
     private Uri copyCaptureToGallery(File source, String displayName) throws IOException {
-        ContentValues values = new ContentValues();
-        values.put(MediaStore.MediaColumns.DISPLAY_NAME, displayName);
-        values.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
-        values.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/AI Camera");
-        values.put(MediaStore.MediaColumns.IS_PENDING, 1);
-
-        Uri uri = getContentResolver().insert(
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
-        if (uri == null) {
-            throw new IOException("Galeri menolak membuat file foto.");
-        }
-
-        try (InputStream input = new FileInputStream(source);
-             OutputStream output = getContentResolver().openOutputStream(uri, "w")) {
-            if (output == null) {
-                throw new IOException("Tidak dapat membuka file tujuan di galeri.");
+        Uri uri = createPendingGalleryItem(displayName);
+        try {
+            // Both streams are fully closed before the MediaStore row is published.
+            try (InputStream input = new FileInputStream(source);
+                 OutputStream output = getContentResolver().openOutputStream(uri, "w")) {
+                if (output == null) {
+                    throw new IOException("Tidak dapat membuka file tujuan di galeri.");
+                }
+                byte[] buffer = new byte[64 * 1024];
+                int count;
+                while ((count = input.read(buffer)) != -1) {
+                    output.write(buffer, 0, count);
+                }
+                output.flush();
             }
-            byte[] buffer = new byte[64 * 1024];
-            int count;
-            while ((count = input.read(buffer)) != -1) {
-                output.write(buffer, 0, count);
-            }
-            output.flush();
             publishPendingMediaStoreItem(uri);
             return uri;
         } catch (Exception exception) {
@@ -565,6 +571,22 @@ public class MainActivity extends ComponentActivity {
         }
     }
 
+    private Uri createPendingGalleryItem(String displayName) throws IOException {
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, displayName);
+        values.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
+        values.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/AI Camera");
+        values.put(MediaStore.Images.Media.DATE_TAKEN, System.currentTimeMillis());
+        values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+
+        Uri uri = getContentResolver().insert(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+        if (uri == null) {
+            throw new IOException("Galeri menolak membuat file foto.");
+        }
+        return uri;
+    }
+
     private void publishPendingMediaStoreItem(Uri uri) throws IOException {
         ContentValues values = new ContentValues();
         values.put(MediaStore.MediaColumns.IS_PENDING, 0);
@@ -572,29 +594,62 @@ public class MainActivity extends ComponentActivity {
         if (updated <= 0) {
             throw new IOException("Foto tidak dapat dipublikasikan ke galeri.");
         }
+
+        // Verify that the saved row is readable and no longer pending.
+        try (Cursor cursor = getContentResolver().query(
+                uri,
+                new String[]{MediaStore.MediaColumns.IS_PENDING},
+                null,
+                null,
+                null)) {
+            if (cursor == null || !cursor.moveToFirst()
+                    || cursor.getInt(0) != 0) {
+                throw new IOException("Foto belum terlihat sebagai file selesai di galeri.");
+            }
+        }
+    }
+
+    private void recoverPendingCaptures() {
+        File pendingDirectory = new File(getFilesDir(), "pending_photos");
+        File[] pendingFiles = pendingDirectory.listFiles(
+                (directory, name) -> name.toLowerCase(Locale.ROOT).endsWith(".jpg"));
+        if (pendingFiles == null || pendingFiles.length == 0) {
+            return;
+        }
+
+        for (File pendingFile : pendingFiles) {
+            if (!pendingFile.isFile() || pendingFile.length() <= 0) {
+                continue;
+            }
+            try {
+                String recoveredName = "CameraAI02_Recovered_"
+                        + pendingFile.getName().replace("capture_", "");
+                copyCaptureToGallery(pendingFile, recoveredName);
+                if (!pendingFile.delete()) {
+                    Log.w("AICamera", "Recovered photo but could not remove temporary file: "
+                            + pendingFile.getName());
+                }
+                postStatus("FOTO PEMULIHAN BERHASIL DISIMPAN");
+            } catch (Exception exception) {
+                // Keep the only remaining original copy for another retry on next launch.
+                Log.e("AICamera", "Pending photo recovery failed: "
+                        + pendingFile.getName(), exception);
+                postStatus("ADA FOTO BELUM TERSIMPAN  ·  AKAN DICOBA LAGI");
+            }
+        }
     }
 
     private void postStatus(String message) {
         runOnUiThread(() -> showStatus(message));
     }
 
-    private void openLastPhoto() {
-        Intent intent;
-        if (lastSavedUri != null) {
-            intent = new Intent(Intent.ACTION_VIEW);
-            intent.setDataAndType(lastSavedUri, "image/jpeg");
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        } else {
-            intent = new Intent(Intent.ACTION_VIEW,
-                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
-        }
-
-        try {
-            startActivity(intent);
-        } catch (Exception exception) {
-            Toast.makeText(this, "Aplikasi galeri tidak ditemukan",
+    private void openGallery() {
+        if (isCapturing) {
+            Toast.makeText(this, "Tunggu penyimpanan foto selesai sebelum membuka galeri.",
                     Toast.LENGTH_SHORT).show();
+            return;
         }
+        startActivity(new Intent(this, GalleryActivity.class));
     }
 
     private void showStatus(String message) {

@@ -1,6 +1,6 @@
-# AI Camera
+# Camera AI02
 
-Android camera application with natural, fully offline AI photo enhancement.
+Android camera application with natural, fully offline AI photo enhancement and an in-app photo album.
 
 ## Target device
 - First validation target: Xiaomi Redmi 10 (21121119SG), Android 13, Helio G88 (ARM64-only APK).
@@ -14,6 +14,9 @@ Android camera application with natural, fully offline AI photo enhancement.
 ## Camera features
 - Live camera preview, rear/front switching, tap-to-focus, and automatic exposure.
 - Flash Auto / On / Off.
+- Captures are written to the public `Pictures/AI Camera` album through MediaStore; a photo becomes visible only after both output streams are closed and the pending row is published.
+- The in-app gallery lists the app's own album and opens bounded thumbnails/previews without delegating to an external gallery app.
+- Failed captures remain in private recovery storage and are retried on the next app launch.
 - **AI ON by default**: each captured JPEG is enhanced locally before saving.
 - AI OFF mode saves the original JPEG without enhancement.
 - If AI inference or face detection fails, the original photo is saved as a fallback.
