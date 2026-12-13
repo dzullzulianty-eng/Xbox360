@@ -508,8 +508,6 @@ public class MainActivity extends ComponentActivity {
             }
             Uri finalFallbackUri = fallbackUri;
             runOnUiThread(() -> {
-                if (finalFallbackUri != null) {
-                }
                 isCapturing = false;
                 captureButton.setEnabled(true);
                 showStatus(finalFallbackUri != null
