@@ -212,7 +212,7 @@ public final class AiPhotoEnhancer implements AutoCloseable {
             // image. The AI model never supplies pixels inside the protected
             // face region; only ordinary 4x bitmap resampling is used there.
             patchPaint.setAlpha(255);
-            restoreDetectedFaces(canvas, working, faces);
+            restoreDetectedFaces(canvas, source, workingWidth, workingHeight, faces);
 
             Bitmap completed = result;
             result = null;
@@ -249,13 +249,16 @@ public final class AiPhotoEnhancer implements AutoCloseable {
         }
     }
 
-    private void restoreDetectedFaces(Canvas outputCanvas, Bitmap source,
+    private void restoreDetectedFaces(Canvas outputCanvas, Bitmap originalSource,
+                                      int workingWidth, int workingHeight,
                                       List<Face> faces) {
         if (faces == null || faces.isEmpty()) {
             return;
         }
 
         Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        float sourceScaleX = originalSource.getWidth() / (float) workingWidth;
+        float sourceScaleY = originalSource.getHeight() / (float) workingHeight;
 
         for (Face face : faces) {
             Rect bounds = face.getBoundingBox();
@@ -263,28 +266,41 @@ public final class AiPhotoEnhancer implements AutoCloseable {
                 continue;
             }
 
-            // Protect a little beyond the detector's face box to include
-            // forehead, cheeks, jawline, and the immediate facial boundary.
+            // Add head/cheek margin around the detector box to protect the
+            // full visible face and its immediate outline from reconstruction.
             int padX = Math.round(bounds.width() * 0.24f);
             int padTop = Math.round(bounds.height() * 0.34f);
             int padBottom = Math.round(bounds.height() * 0.22f);
 
-            int left = clamp(bounds.left - padX, 0, source.getWidth() - 1);
-            int top = clamp(bounds.top - padTop, 0, source.getHeight() - 1);
-            int right = clamp(bounds.right + padX, left + 1, source.getWidth());
-            int bottom = clamp(bounds.bottom + padBottom, top + 1, source.getHeight());
+            int left = clamp(bounds.left - padX, 0, workingWidth - 1);
+            int top = clamp(bounds.top - padTop, 0, workingHeight - 1);
+            int right = clamp(bounds.right + padX, left + 1, workingWidth);
+            int bottom = clamp(bounds.bottom + padBottom, top + 1, workingHeight);
 
-            int cropWidth = right - left;
-            int cropHeight = bottom - top;
-            int patchWidth = cropWidth * SCALE;
-            int patchHeight = cropHeight * SCALE;
+            // Map the detected box back to the full decoded camera image.
+            // This retains more real facial pixels than enlarging the already
+            // reduced 960px AI working copy.
+            int sourceLeft = clamp((int) Math.floor(left * sourceScaleX),
+                    0, originalSource.getWidth() - 1);
+            int sourceTop = clamp((int) Math.floor(top * sourceScaleY),
+                    0, originalSource.getHeight() - 1);
+            int sourceRight = clamp((int) Math.ceil(right * sourceScaleX),
+                    sourceLeft + 1, originalSource.getWidth());
+            int sourceBottom = clamp((int) Math.ceil(bottom * sourceScaleY),
+                    sourceTop + 1, originalSource.getHeight());
 
-            Bitmap faceCrop = Bitmap.createBitmap(source, left, top, cropWidth, cropHeight);
+            int patchWidth = (right - left) * SCALE;
+            int patchHeight = (bottom - top) * SCALE;
+
+            Bitmap faceCrop = Bitmap.createBitmap(
+                    originalSource,
+                    sourceLeft,
+                    sourceTop,
+                    sourceRight - sourceLeft,
+                    sourceBottom - sourceTop
+            );
             Bitmap facePatch = Bitmap.createScaledBitmap(
                     faceCrop, patchWidth, patchHeight, true);
-            if (facePatch != faceCrop && !faceCrop.isRecycled()) {
-                faceCrop.recycle();
-            }
 
             Bitmap mask = null;
             try {
@@ -300,10 +316,10 @@ public final class AiPhotoEnhancer implements AutoCloseable {
                 if (mask != null && !mask.isRecycled()) {
                     mask.recycle();
                 }
-                if (!facePatch.isRecycled()) {
+                if (facePatch != faceCrop && !facePatch.isRecycled()) {
                     facePatch.recycle();
                 }
-                if (faceCrop != facePatch && !faceCrop.isRecycled()) {
+                if (!faceCrop.isRecycled()) {
                     faceCrop.recycle();
                 }
             }
