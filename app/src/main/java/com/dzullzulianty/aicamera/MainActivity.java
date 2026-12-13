@@ -4,11 +4,13 @@ import android.Manifest;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.util.Log;
 import android.provider.MediaStore;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -30,6 +32,12 @@ import androidx.camera.lifecycle.ProcessCameraProvider;
 import androidx.camera.view.PreviewView;
 import androidx.core.content.ContextCompat;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -44,6 +52,7 @@ public class MainActivity extends ComponentActivity {
     private PreviewView previewView;
     private TextView statusText;
     private TextView flashButton;
+    private TextView aiButton;
     private TextView captureButton;
 
     private ProcessCameraProvider cameraProvider;
@@ -56,6 +65,8 @@ public class MainActivity extends ComponentActivity {
     private Uri lastSavedUri;
     private boolean isCapturing = false;
     private boolean usingFrontCamera = false;
+    private boolean aiEnabled = true;
+    private AiPhotoEnhancer aiEnhancer;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -144,6 +155,10 @@ public class MainActivity extends ComponentActivity {
         controls.addView(flashButton, controlWeight());
         flashButton.setOnClickListener(v -> cycleFlashMode());
 
+        aiButton = makePill("AI ON");
+        controls.addView(aiButton, controlWeight());
+        aiButton.setOnClickListener(v -> toggleAiEnhancement());
+
         captureButton = new TextView(this);
         captureButton.setText("●");
         captureButton.setTextColor(Color.WHITE);
@@ -172,7 +187,7 @@ public class MainActivity extends ComponentActivity {
         overlay.addView(controls);
 
         TextView privacyHint = new TextView(this);
-        privacyHint.setText("PEMROSESAN LOKAL  ·  TANPA SERVER");
+        privacyHint.setText("REAL-ESRGAN 4X  ·  AI OFFLINE");
         privacyHint.setTextColor(0xFFE0E0E0);
         privacyHint.setTextSize(9);
         privacyHint.setGravity(Gravity.CENTER);
@@ -267,7 +282,7 @@ public class MainActivity extends ComponentActivity {
             camera = cameraProvider.bindToLifecycle(
                     this, cameraSelector, preview, imageCapture);
 
-            showStatus("AUTO FOCUS  ·  AUTO EXPOSURE");
+            showStatus(aiEnabled ? "AI DETAIL ON  ·  OFFLINE" : "AI DETAIL OFF  ·  CAMERA AUTO");
         } catch (Exception exception) {
             showStatus("KONFIGURASI KAMERA GAGAL");
             Toast.makeText(this, exception.getMessage(), Toast.LENGTH_LONG).show();
@@ -328,6 +343,17 @@ public class MainActivity extends ComponentActivity {
         }
     }
 
+    private void toggleAiEnhancement() {
+        if (isCapturing) {
+            Toast.makeText(this, "Tunggu proses foto selesai",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        aiEnabled = !aiEnabled;
+        aiButton.setText(aiEnabled ? "AI ON" : "AI OFF");
+        showStatus(aiEnabled ? "AI DETAIL ON  ·  OFFLINE" : "AI DETAIL OFF  ·  CAMERA AUTO");
+    }
+
     private void capturePhoto() {
         if (imageCapture == null || isCapturing) {
             return;
@@ -335,40 +361,27 @@ public class MainActivity extends ComponentActivity {
 
         isCapturing = true;
         captureButton.setEnabled(false);
-        showStatus("MENGAMBIL FOTO...");
+        final boolean useAiForThisPhoto = aiEnabled;
 
         String time = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
                 .format(new Date());
-        ContentValues values = new ContentValues();
-        values.put(MediaStore.MediaColumns.DISPLAY_NAME, "AICamera_" + time + ".jpg");
-        values.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
-        values.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/AI Camera");
-
+        File captureFile = new File(getCacheDir(), "capture_" + time + ".jpg");
         ImageCapture.OutputFileOptions outputOptions =
-                new ImageCapture.OutputFileOptions.Builder(
-                        getContentResolver(),
-                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                        values
-                ).build();
+                new ImageCapture.OutputFileOptions.Builder(captureFile).build();
 
+        showStatus(useAiForThisPhoto ? "MENGAMBIL FOTO  ·  AI ON" : "MENGAMBIL FOTO...");
         imageCapture.takePicture(outputOptions, cameraExecutor,
                 new ImageCapture.OnImageSavedCallback() {
                     @Override
                     public void onImageSaved(
                             @androidx.annotation.NonNull ImageCapture.OutputFileResults output) {
-                        lastSavedUri = output.getSavedUri();
-                        runOnUiThread(() -> {
-                            isCapturing = false;
-                            captureButton.setEnabled(true);
-                            showStatus("FOTO TERSIMPAN  ·  SIAP");
-                            Toast.makeText(MainActivity.this, "Foto tersimpan di galeri",
-                                    Toast.LENGTH_SHORT).show();
-                        });
+                        processCapturedPhoto(captureFile, time, useAiForThisPhoto);
                     }
 
                     @Override
                     public void onError(
                             @androidx.annotation.NonNull ImageCaptureException exception) {
+                        captureFile.delete();
                         runOnUiThread(() -> {
                             isCapturing = false;
                             captureButton.setEnabled(true);
@@ -379,6 +392,146 @@ public class MainActivity extends ComponentActivity {
                         });
                     }
                 });
+    }
+
+    private void processCapturedPhoto(File captureFile, String time, boolean useAi) {
+        Bitmap enhancedBitmap = null;
+        try {
+            Uri savedUri;
+
+            if (useAi) {
+                postStatus("MEMUAT MODEL AI OFFLINE...");
+                if (aiEnhancer == null) {
+                    aiEnhancer = new AiPhotoEnhancer(getApplicationContext());
+                }
+
+                postStatus("AI SEDANG MEMBUAT DETAIL 4X...");
+                enhancedBitmap = aiEnhancer.enhance(captureFile);
+
+                postStatus("MENYIMPAN FOTO HASIL AI...");
+                savedUri = saveBitmapToGallery(
+                        enhancedBitmap, "AICamera_AI_4X_" + time + ".jpg");
+                enhancedBitmap.recycle();
+                enhancedBitmap = null;
+            } else {
+                savedUri = copyCaptureToGallery(
+                        captureFile, "AICamera_Original_" + time + ".jpg");
+            }
+
+            if (savedUri == null) {
+                throw new IOException("Penyimpanan foto tidak menghasilkan alamat file.");
+            }
+
+            Uri completedUri = savedUri;
+            captureFile.delete();
+            runOnUiThread(() -> {
+                lastSavedUri = completedUri;
+                isCapturing = false;
+                captureButton.setEnabled(true);
+                showStatus(useAi ? "AI DETAIL SELESAI  ·  4X" : "FOTO ASLI TERSIMPAN");
+                Toast.makeText(MainActivity.this,
+                        useAi ? "Foto AI 4X tersimpan di galeri"
+                                : "Foto tersimpan di galeri",
+                        Toast.LENGTH_SHORT).show();
+            });
+        } catch (Exception exception) {
+            if (enhancedBitmap != null && !enhancedBitmap.isRecycled()) {
+                enhancedBitmap.recycle();
+            }
+            Log.e("AICamera", "AI photo pipeline failed", exception);
+
+            Uri fallbackUri = null;
+            try {
+                if (captureFile.exists() && captureFile.length() > 0) {
+                    fallbackUri = copyCaptureToGallery(
+                            captureFile, "AICamera_Original_Fallback_" + time + ".jpg");
+                }
+            } catch (Exception fallbackException) {
+                Log.e("AICamera", "Could not save original fallback", fallbackException);
+            }
+
+            captureFile.delete();
+            Uri finalFallbackUri = fallbackUri;
+            runOnUiThread(() -> {
+                if (finalFallbackUri != null) {
+                    lastSavedUri = finalFallbackUri;
+                }
+                isCapturing = false;
+                captureButton.setEnabled(true);
+                showStatus(finalFallbackUri != null
+                        ? "AI GAGAL  ·  FOTO ASLI DISIMPAN"
+                        : "PEMROSESAN FOTO GAGAL");
+                Toast.makeText(MainActivity.this,
+                        finalFallbackUri != null
+                                ? "AI tidak berhasil; foto asli tetap disimpan"
+                                : "Foto gagal diproses dan tidak dapat disimpan",
+                        Toast.LENGTH_LONG).show();
+            });
+        }
+    }
+
+    private Uri saveBitmapToGallery(Bitmap bitmap, String displayName) throws IOException {
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, displayName);
+        values.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
+        values.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/AI Camera");
+
+        Uri uri = getContentResolver().insert(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+        if (uri == null) {
+            throw new IOException("Galeri menolak membuat file foto.");
+        }
+
+        try (OutputStream stream = getContentResolver().openOutputStream(uri, "w")) {
+            if (stream == null || !bitmap.compress(Bitmap.CompressFormat.JPEG, 96, stream)) {
+                throw new IOException("Gagal menulis foto hasil AI.");
+            }
+            stream.flush();
+            return uri;
+        } catch (Exception exception) {
+            getContentResolver().delete(uri, null, null);
+            if (exception instanceof IOException) {
+                throw (IOException) exception;
+            }
+            throw new IOException("Gagal menyimpan foto hasil AI.", exception);
+        }
+    }
+
+    private Uri copyCaptureToGallery(File source, String displayName) throws IOException {
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, displayName);
+        values.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
+        values.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/AI Camera");
+
+        Uri uri = getContentResolver().insert(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+        if (uri == null) {
+            throw new IOException("Galeri menolak membuat file foto.");
+        }
+
+        try (InputStream input = new FileInputStream(source);
+             OutputStream output = getContentResolver().openOutputStream(uri, "w")) {
+            if (output == null) {
+                throw new IOException("Tidak dapat membuka file tujuan di galeri.");
+            }
+            byte[] buffer = new byte[64 * 1024];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                output.write(buffer, 0, count);
+            }
+            output.flush();
+            return uri;
+        } catch (Exception exception) {
+            getContentResolver().delete(uri, null, null);
+            if (exception instanceof IOException) {
+                throw (IOException) exception;
+            }
+            throw new IOException("Gagal menyalin foto ke galeri.", exception);
+        }
+    }
+
+    private void postStatus(String message) {
+        runOnUiThread(() -> showStatus(message));
     }
 
     private void openLastPhoto() {
@@ -426,6 +579,16 @@ public class MainActivity extends ComponentActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        try {
+            cameraExecutor.execute(() -> {
+                if (aiEnhancer != null) {
+                    aiEnhancer.close();
+                    aiEnhancer = null;
+                }
+            });
+        } catch (Exception ignored) {
+            // The executor may already be shutting down.
+        }
         cameraExecutor.shutdown();
     }
 }
