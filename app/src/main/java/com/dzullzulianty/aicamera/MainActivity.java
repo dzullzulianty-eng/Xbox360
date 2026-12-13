@@ -14,6 +14,7 @@ import android.os.Bundle;
 import android.util.Log;
 import android.provider.MediaStore;
 import android.view.Gravity;
+import android.widget.HorizontalScrollView;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -41,6 +42,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.EnumMap;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -55,6 +57,9 @@ public class MainActivity extends ComponentActivity {
     private TextView flashButton;
     private TextView aiButton;
     private TextView captureButton;
+    private PhotoEffects.Profile selectedPhotoEffect = PhotoEffects.Profile.NATURAL;
+    private final EnumMap<PhotoEffects.Profile, TextView> effectButtons =
+            new EnumMap<>(PhotoEffects.Profile.class);
 
     private ProcessCameraProvider cameraProvider;
     private Camera camera;
@@ -71,6 +76,9 @@ public class MainActivity extends ComponentActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        selectedPhotoEffect = PhotoEffects.Profile.fromName(
+                getSharedPreferences("camera_ai02", MODE_PRIVATE)
+                        .getString("photo_effect", PhotoEffects.Profile.NATURAL.name()));
         buildCameraUi();
         cameraExecutor.execute(this::recoverPendingCaptures);
 
@@ -171,6 +179,44 @@ public class MainActivity extends ComponentActivity {
         settingsRow.addView(aiButton, controlWeight());
         aiButton.setOnClickListener(v -> toggleAiEnhancement());
         overlay.addView(settingsRow);
+
+        LinearLayout effectPanel = new LinearLayout(this);
+        effectPanel.setOrientation(LinearLayout.VERTICAL);
+        effectPanel.setPadding(0, dp(2), 0, dp(8));
+
+        TextView effectHeading = new TextView(this);
+        effectHeading.setText("EFEK DIGITAL  ·  PROFIL WARNA");
+        effectHeading.setTextColor(0xFFE2E8EF);
+        effectHeading.setTextSize(9);
+        effectHeading.setLetterSpacing(0.10f);
+        LinearLayout.LayoutParams effectHeadingParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        effectHeadingParams.bottomMargin = dp(6);
+        effectPanel.addView(effectHeading, effectHeadingParams);
+
+        HorizontalScrollView effectScroll = new HorizontalScrollView(this);
+        effectScroll.setHorizontalScrollBarEnabled(false);
+        effectScroll.setClipToPadding(false);
+        effectScroll.setFillViewport(false);
+
+        LinearLayout effectRow = new LinearLayout(this);
+        effectRow.setOrientation(LinearLayout.HORIZONTAL);
+        for (PhotoEffects.Profile profile : PhotoEffects.Profile.values()) {
+            TextView chip = makePill(profile.label);
+            LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(38));
+            chipParams.rightMargin = dp(7);
+            effectRow.addView(chip, chipParams);
+            effectButtons.put(profile, chip);
+            chip.setOnClickListener(v -> selectPhotoEffect(profile));
+        }
+        effectScroll.addView(effectRow, new HorizontalScrollView.LayoutParams(
+                HorizontalScrollView.LayoutParams.WRAP_CONTENT,
+                HorizontalScrollView.LayoutParams.WRAP_CONTENT));
+        effectPanel.addView(effectScroll);
+        overlay.addView(effectPanel);
+        updateEffectButtons();
 
         LinearLayout shutterRow = new LinearLayout(this);
         shutterRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -390,6 +436,40 @@ public class MainActivity extends ComponentActivity {
         }
     }
 
+    private void selectPhotoEffect(PhotoEffects.Profile profile) {
+        if (isCapturing) {
+            Toast.makeText(this, "Tunggu proses foto selesai sebelum mengganti efek.",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        selectedPhotoEffect = profile == null
+                ? PhotoEffects.Profile.NATURAL : profile;
+        getSharedPreferences("camera_ai02", MODE_PRIVATE)
+                .edit()
+                .putString("photo_effect", selectedPhotoEffect.name())
+                .apply();
+        updateEffectButtons();
+        showStatus("EFEK FOTO: " + selectedPhotoEffect.label);
+    }
+
+    private void updateEffectButtons() {
+        for (PhotoEffects.Profile profile : PhotoEffects.Profile.values()) {
+            TextView chip = effectButtons.get(profile);
+            if (chip == null) {
+                continue;
+            }
+            boolean selected = profile == selectedPhotoEffect;
+            GradientDrawable background = new GradientDrawable();
+            background.setColor(selected ? 0xFF263B4A : 0xAA000000);
+            background.setCornerRadius(dp(20));
+            background.setStroke(dp(selected ? 2 : 1),
+                    selected ? 0xFF9AD9FF : 0x66FFFFFF);
+            chip.setBackground(background);
+            chip.setTextColor(selected ? 0xFFFFFFFF : 0xFFD9E0E7);
+            chip.setAlpha(selected ? 1.0f : 0.86f);
+        }
+    }
+
     private void toggleAiEnhancement() {
         if (isCapturing) {
             Toast.makeText(this, "Tunggu proses foto selesai",
@@ -409,6 +489,7 @@ public class MainActivity extends ComponentActivity {
         isCapturing = true;
         captureButton.setEnabled(false);
         final boolean useAiForThisPhoto = aiEnabled;
+        final PhotoEffects.Profile effectForThisPhoto = selectedPhotoEffect;
 
         String time = new SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US)
                 .format(new Date());
@@ -430,7 +511,8 @@ public class MainActivity extends ComponentActivity {
                     @Override
                     public void onImageSaved(
                             @androidx.annotation.NonNull ImageCapture.OutputFileResults output) {
-                        processCapturedPhoto(captureFile, time, useAiForThisPhoto);
+                        processCapturedPhoto(captureFile, time, useAiForThisPhoto,
+                                effectForThisPhoto);
                     }
 
                     @Override
@@ -449,58 +531,80 @@ public class MainActivity extends ComponentActivity {
                 });
     }
 
-    private void processCapturedPhoto(File captureFile, String time, boolean useAi) {
-        Bitmap enhancedBitmap = null;
+    private void processCapturedPhoto(File captureFile, String time, boolean useAi,
+                                       PhotoEffects.Profile effect) {
+        Bitmap processedBitmap = null;
         try {
-            Uri savedUri;
-
             if (useAi) {
                 postStatus("MEMUAT MODEL AI OFFLINE...");
                 if (aiEnhancer == null) {
                     aiEnhancer = new AiPhotoEnhancer(getApplicationContext());
                 }
-
                 postStatus("AI MEMPERTAJAM DETAIL & WARNA 4X...");
-                enhancedBitmap = aiEnhancer.enhance(captureFile);
-
-                postStatus("MENYIMPAN FOTO HASIL AI...");
-                savedUri = saveBitmapToGallery(
-                        enhancedBitmap, "AICamera_AI_4X_" + time + ".jpg");
-                enhancedBitmap.recycle();
-                enhancedBitmap = null;
+                processedBitmap = aiEnhancer.enhance(captureFile);
             } else {
-                savedUri = copyCaptureToGallery(
-                        captureFile, "AICamera_Original_" + time + ".jpg");
+                postStatus("MENYIAPKAN FOTO ASLI...");
+                processedBitmap = PhotoEffects.decodeOriginal(captureFile);
             }
 
+            postStatus("MENERAPKAN EFEK " + effect.label + "...");
+            PhotoEffects.apply(processedBitmap, effect);
+
+            postStatus("MENYIMPAN FOTO KE GALERI...");
+            Uri savedUri = saveBitmapToGallery(
+                    processedBitmap,
+                    "CameraAI02_" + effect.name() + "_" + time + ".jpg");
             if (savedUri == null) {
                 throw new IOException("Penyimpanan foto tidak menghasilkan alamat file.");
             }
 
-            captureFile.delete();
+            if (!captureFile.delete()) {
+                Log.w("AICamera", "Saved photo but could not remove temporary capture.");
+            }
+            processedBitmap.recycle();
+            processedBitmap = null;
+
             runOnUiThread(() -> {
                 isCapturing = false;
                 captureButton.setEnabled(true);
-                showStatus(useAi ? "AI 4X SELESAI  ·  WAJAH DIJAGA" : "FOTO ASLI TERSIMPAN");
+                showStatus("TERSIMPAN  ·  " + effect.label);
                 Toast.makeText(MainActivity.this,
-                        useAi ? "Foto AI 4X tersimpan · wajah asli dijaga"
-                                : "Foto tersimpan di galeri",
+                        "Foto tersimpan · efek " + effect.label
+                                + (useAi ? " · AI 4X" : " · tanpa AI"),
                         Toast.LENGTH_SHORT).show();
             });
         } catch (Exception exception) {
-            if (enhancedBitmap != null && !enhancedBitmap.isRecycled()) {
-                enhancedBitmap.recycle();
+            if (processedBitmap != null && !processedBitmap.isRecycled()) {
+                processedBitmap.recycle();
             }
-            Log.e("AICamera", "AI photo pipeline failed", exception);
+            Log.e("AICamera", "Photo effects pipeline failed", exception);
 
             Uri fallbackUri = null;
+            Bitmap fallbackBitmap = null;
             try {
                 if (captureFile.exists() && captureFile.length() > 0) {
-                    fallbackUri = copyCaptureToGallery(
-                            captureFile, "AICamera_Original_Fallback_" + time + ".jpg");
+                    try {
+                        // If AI or filter processing fails, try a normally decoded
+                        // original with the selected color look before raw fallback.
+                        fallbackBitmap = PhotoEffects.decodeOriginal(captureFile);
+                        PhotoEffects.apply(fallbackBitmap, effect);
+                        fallbackUri = saveBitmapToGallery(
+                                fallbackBitmap,
+                                "CameraAI02_OriginalFallback_" + effect.name()
+                                        + "_" + time + ".jpg");
+                    } catch (Exception filteredFallbackException) {
+                        Log.e("AICamera", "Filtered original fallback failed",
+                                filteredFallbackException);
+                        fallbackUri = copyCaptureToGallery(
+                                captureFile, "CameraAI02_Original_" + time + ".jpg");
+                    }
                 }
             } catch (Exception fallbackException) {
                 Log.e("AICamera", "Could not save original fallback", fallbackException);
+            } finally {
+                if (fallbackBitmap != null && !fallbackBitmap.isRecycled()) {
+                    fallbackBitmap.recycle();
+                }
             }
 
             if (fallbackUri != null) {
@@ -511,12 +615,12 @@ public class MainActivity extends ComponentActivity {
                 isCapturing = false;
                 captureButton.setEnabled(true);
                 showStatus(finalFallbackUri != null
-                        ? "AI GAGAL  ·  FOTO ASLI DISIMPAN"
+                        ? "FOTO ASLI TERSIMPAN  ·  FALLBACK"
                         : "PEMROSESAN FOTO GAGAL");
                 Toast.makeText(MainActivity.this,
                         finalFallbackUri != null
-                                ? "AI tidak berhasil; foto asli tetap disimpan"
-                                : "Foto gagal diproses dan tidak dapat disimpan",
+                                ? "Foto asli tetap tersimpan di galeri"
+                                : "Foto belum tersimpan; salinan pemulihan dipertahankan",
                         Toast.LENGTH_LONG).show();
             });
         }
