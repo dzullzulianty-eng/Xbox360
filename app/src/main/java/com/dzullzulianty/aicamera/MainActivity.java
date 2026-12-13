@@ -55,6 +55,7 @@ public class MainActivity extends Activity {
     private int flashMode = ImageCapture.FLASH_MODE_AUTO;
     private Uri lastSavedUri;
     private boolean isCapturing = false;
+    private boolean usingFrontCamera = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -159,6 +160,10 @@ public class MainActivity extends Activity {
         shutterParams.rightMargin = dp(22);
         controls.addView(captureButton, shutterParams);
         captureButton.setOnClickListener(v -> capturePhoto());
+
+        TextView switchButton = makePill("FLIP");
+        controls.addView(switchButton, controlWeight());
+        switchButton.setOnClickListener(v -> toggleCamera());
 
         TextView galleryButton = makePill("GALERI");
         controls.addView(galleryButton, controlWeight());
@@ -297,6 +302,29 @@ public class MainActivity extends Activity {
 
         if (imageCapture != null) {
             imageCapture.setFlashMode(flashMode);
+        }
+    }
+
+    private void toggleCamera() {
+        if (cameraProvider == null) {
+            return;
+        }
+
+        CameraSelector nextSelector = usingFrontCamera
+                ? CameraSelector.DEFAULT_BACK_CAMERA
+                : CameraSelector.DEFAULT_FRONT_CAMERA;
+        try {
+            if (!cameraProvider.hasCamera(nextSelector)) {
+                Toast.makeText(this, "Kamera tersebut tidak tersedia",
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+            usingFrontCamera = !usingFrontCamera;
+            cameraSelector = nextSelector;
+            bindCameraUseCases();
+        } catch (Exception exception) {
+            Toast.makeText(this, "Tidak dapat mengganti kamera: " + exception.getMessage(),
+                    Toast.LENGTH_LONG).show();
         }
     }
 
